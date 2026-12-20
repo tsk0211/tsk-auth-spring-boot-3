@@ -1,0 +1,113 @@
+name: Generic Auth load smoke
+
+# A short, low-load JMeter run against the real TSK Generic Auth jars and a real PostgreSQL: S2 (API calls through the
+# gateway), S3 (token refresh) and S4 (JWKS) together for about 90 seconds. It catches errors and gross slowdowns, not
+# capacity; the full scenarios run on a fixed machine (tsk-generic-auth/load/README.md). Fails on more than 1% errors or
+# a p95 over 1500 ms (tsk-generic-auth/load/thresholds.csv, scenario "smoke"). The HTML report is kept as an artifact.
+on:
+  pull_request:
+    paths:
+      - 'tsk-generic-auth/**'
+      - '.github/workflows/generic-auth-load-smoke.yml'
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: 'Seconds of load'
+        required: false
+        default: '90'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-smoke-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: genericauthdb
+          POSTGRES_USER: generic
+          POSTGRES_PASSWORD: generic
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U generic -d genericauthdb"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      JMETER_VERSION: '5.6.3'
+      # SHA-512 published next to the archive on archive.apache.org; the download is refused if it does not match.
+      JMETER_SHA512: 5978a1a35edb5a7d428e270564ff49d2b1b257a65e17a759d259a9283fc17093e522fe46f474a043864aea6910683486340706d745fcdf3db1505fd71e689083
+      RESULTS: ${{ github.workspace }}/tsk-generic-auth/load/results/smoke
+      DURATION: ${{ inputs.duration || '90' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+
+      - name: Build the library
+        run: mvn -B -ntp install -DskipTests
+
+      - name: Build the three services
+        run: |
+          for module in backend agent-service gateway; do
+            mvn -B -ntp -f "tsk-generic-auth/$module/pom.xml" package -DskipTests
+          done
+
+      - name: Download Apache JMeter
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/jmeter.tgz" \
+            "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz"
+          echo "${JMETER_SHA512}  $RUNNER_TEMP/jmeter.tgz" | sha512sum -c -
+          tar -xzf "$RUNNER_TEMP/jmeter.tgz" -C "$RUNNER_TEMP"
+          echo "JMETER_HOME=$RUNNER_TEMP/apache-jmeter-${JMETER_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Start the auth service, the agent service and the gateway
+        env:
+          LOG_DIR: ${{ env.RESULTS }}/service-logs
+        run: tsk-generic-auth/load/scripts/ci-start-stack.sh
+
+      - name: Seed test users
+        working-directory: tsk-generic-auth/load
+        run: |
+          "$JMETER_HOME/bin/jmeter" -n -t plans/seed-users.jmx -q jmeter/user.properties \
+            -Jhost=localhost -Jport=8090 -Jusers=30 -l "$RESULTS/seed.jtl" -j "$RESULTS/seed.log"
+          if grep -q ',false,' "$RESULTS/seed.jtl"; then echo "::error::Seeding failed, see seed.jtl"; exit 1; fi
+
+      - name: Smoke (S2 + S3 + S4)
+        working-directory: tsk-generic-auth/load
+        run: |
+          "$JMETER_HOME/bin/jmeter" -n -t plans/smoke.jmx -q jmeter/user.properties \
+            -Jhost=localhost -Jport=8090 -Jduration="$DURATION" -JresultsDir="$RESULTS" \
+            -l "$RESULTS/results.jtl" -j "$RESULTS/jmeter.log" -e -o "$RESULTS/report"
+
+      - name: Check error rate and p95
+        working-directory: tsk-generic-auth/load
+        run: |
+          set +e
+          java -cp "$JMETER_HOME/lib/*" groovy.ui.GroovyMain tools/check-thresholds.groovy \
+            check thresholds.csv smoke "$RESULTS"
+          verdict=$?
+          if [ -f "$RESULTS/summary.txt" ]; then
+            { echo '```'; cat "$RESULTS/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $verdict
+
+      - name: Keep the report and the service logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-auth-load-smoke
+          path: tsk-generic-auth/load/results/smoke/
+          retention-days: 14

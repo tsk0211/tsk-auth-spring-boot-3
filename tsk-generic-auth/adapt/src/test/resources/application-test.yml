@@ -1,0 +1,9 @@
+# Test values only. The database comes from TSK_GA_PG_URL / TSK_GA_PG_USER / TSK_GA_PG_PASSWORD.
+tsk:
+  auth:
+    jwt:
+      master-secret: YWRhcHQtdGVzdC1tYXN0ZXItc2VjcmV0LTMyLWJ5dGU=
+    bootstrap:
+      owner:
+        email: owner@adapt.test
+        password: Adapt-Owner-Passw0rd!

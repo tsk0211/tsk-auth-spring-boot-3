@@ -1,0 +1,9 @@
+# Test values only. MongoDB comes from TSK_GA_MONGO_URI.
+tsk:
+  auth:
+    jwt:
+      master-secret: YWRhcHQtbW9uZ28tbWFzdGVyLXNlY3JldC0zMmJ5dGU=
+    bootstrap:
+      owner:
+        email: owner@adapt-mongo.test
+        password: Adapt-Mongo-Owner-Passw0rd!

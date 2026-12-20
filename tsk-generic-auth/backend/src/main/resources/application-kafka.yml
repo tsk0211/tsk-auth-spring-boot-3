@@ -1,0 +1,19 @@
+# Profile "kafka": every auth event is published to a Kafka topic (auth-kafka-producer) for other services to consume.
+# The notifications module reads the same topic and stores the in-app notifications, so they keep working.
+# Run with SPRING_PROFILES_ACTIVE=kafka (plus KAFKA_BOOTSTRAP_SERVERS); docker compose --profile kafka up starts a broker.
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+
+generic-auth:
+  autoconfig:
+    kafka-off: ""                              # switch Spring Boot's Kafka set-up (and @KafkaListener) back on
+
+tsk:
+  auth:
+    kafka:
+      enabled: true
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+      topic: ${KAFKA_TOPIC:auth-events}

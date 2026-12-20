@@ -1,0 +1,2 @@
+# cmd.exe reads labels and GOTO reliably only with CRLF line endings.
+*.cmd text eol=crlf

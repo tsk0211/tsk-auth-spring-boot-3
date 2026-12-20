@@ -1,0 +1,19 @@
+# Proxy mode (API_BASE_URL empty, the default): the browser sees one origin, and nginx forwards the API paths to the
+# gateway. No CORS, and the refresh cookie and the CSRF cookie stay first-party. 40-runtime-config.sh fills in
+# __GATEWAY_UPSTREAM__ (GATEWAY_UPSTREAM) and __GATEWAY_HOST__ (GATEWAY_HOST_HEADER).
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location ~ ^/(v1|api|app|dev|\.well-known|oauth|oauth2|login)(/|$) {
+        proxy_pass __GATEWAY_UPSTREAM__;
+        proxy_ssl_server_name on;
+        proxy_set_header Host __GATEWAY_HOST__;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    include /etc/nginx/tsk/spa-locations.conf;
+}

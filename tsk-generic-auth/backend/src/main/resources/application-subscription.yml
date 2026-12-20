@@ -1,0 +1,9 @@
+# Profile "subscription": plan limits. Each user's plan is its "plan" field (FREE or PRO, set by an administrator);
+# the limits of each plan live in the database. The free plan is created at start; set its limits and create "pro"
+# with POST /admin/subscriptions/plans (needs plan:write, which OWNER and ADMIN hold), for example
+#   free   at most 5 sessions at once, at most 2 API keys
+#   pro    no limit
+tsk:
+  auth:
+    subscription:
+      enabled: true

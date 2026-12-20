@@ -1,0 +1,81 @@
+<div class="page-container">
+  <div class="card login-card">
+    <div class="card-header login-header">
+      <h2>Sign in</h2>
+      <p class="hint-text">POST /v1/auth/sessions — step {{ stepIndex() }}/{{ totalSteps() }}</p>
+    </div>
+    <div class="card-body">
+
+      @if (step() === 'identifier') {
+        <form (ngSubmit)="submitIdentifier()">
+          <div class="form-group">
+            <label>Email or username</label>
+            <input type="text" [(ngModel)]="form.identifier" name="identifier" required class="form-control"
+              placeholder="you@example.com" autofocus autocomplete="username" />
+          </div>
+          <div class="form-group">
+            <label>Sign in with</label>
+            <select [(ngModel)]="form.method" name="method" class="form-control">
+              @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+            </select>
+          </div>
+          @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
+          <button type="submit" class="btn btn-primary wide" [disabled]="busy()">Continue</button>
+        </form>
+
+        <div class="divider"><span>or</span></div>
+        <app-passkey-login (advanced)="advance($event)" />
+        @for (p of socialProviders(); track p.id) {
+          <a [href]="p.loginPath" class="btn btn-secondary wide social">Continue with {{ p.name || p.id }}</a>
+        }
+        <p class="footer-links">
+          No account? <a routerLink="/auth/signup">Sign up</a> ·
+          <a routerLink="/recovery">Forgot password</a> ·
+          <a routerLink="/recovery" [queryParams]="{ mode: 'unlock' }">Account locked</a>
+        </p>
+      }
+
+      @if (step() === 'credential') {
+        <form (ngSubmit)="submitCredential()">
+          <p class="hint-text">Signing in as <strong>{{ form.identifier }}</strong> — POST /v1/auth/sessions/{{ loginId() }}/factors</p>
+          <div class="form-group">
+            <label>{{ next() === 'PIN' ? 'PIN' : 'Password' }}</label>
+            <input type="password" [(ngModel)]="form.credential" name="credential" required class="form-control"
+              [placeholder]="next() === 'PIN' ? 'Your PIN' : 'Your password'" autocomplete="current-password" autofocus />
+          </div>
+          <div class="form-group remember">
+            <input type="checkbox" [(ngModel)]="form.rememberMe" name="rememberMe" id="remember" />
+            <label for="remember">Remember me (longer refresh token lifetime)</label>
+          </div>
+          @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
+          <button type="submit" class="btn btn-primary wide" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+          <button type="button" class="btn btn-secondary wide" (click)="back()">← Back</button>
+        </form>
+      }
+
+      @if (step() === 'mfa') {
+        @if (mfa(); as m) {
+          <app-mfa-step [step]="m" (advanced)="advance($event)" />
+        }
+        <button type="button" class="btn btn-secondary wide" (click)="back()">← Start again</button>
+      }
+
+      @if (step() === 'pending') {
+        <p>{{ pending()?.message || 'Check your inbox, then come back here.' }}</p>
+        @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
+        <button type="button" class="btn btn-primary wide" (click)="checkPending()" [disabled]="busy()">Check again</button>
+        <button type="button" class="btn btn-secondary wide" (click)="back()">← Start again</button>
+      }
+
+      @if (step() === 'done') {
+        <div class="done">
+          <div class="done-mark">✓</div>
+          <h3>Signed in!</h3>
+          <p class="hint-text">Token expires in {{ remainingLabel() }}</p>
+          <a routerLink="/" class="btn btn-primary">Go to dashboard</a>
+        </div>
+      }
+
+    </div>
+  </div>
+</div>

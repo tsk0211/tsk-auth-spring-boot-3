@@ -1,0 +1,29 @@
+# Pass/fail targets, checked after every run by tools/check-thresholds.groovy (run-load.sh and run-load.cmd call it).
+# STARTING TARGETS: tune them after the first runs on the machine you measure on (see README.md, "Targets").
+#
+# scenario: s1..s7 or smoke.  label: a regex over sampler labels, TOTAL for every sample (heapGrowth: over node names).
+# metric:   p95 / p99 (ms, the worst matching label), errorPct (%, all matching labels), minRps (sum of matching labels),
+#           peakRps (best 30-second average of successful samples), heapGrowth (late heap floor / early heap floor).
+# mode:     enforce (a miss fails the run) or report (printed only).
+scenario,metric,label,limit,mode
+s1,p95,login password,800,report
+s1,errorPct,TOTAL,0.1,report
+s1,peakRps,login password,0,report
+s2,p95,api .*,300,enforce
+s2,errorPct,TOTAL,0.1,enforce
+s2,minRps,api .*,180,enforce
+s3,p95,refresh,500,enforce
+s3,errorPct,TOTAL,0.1,enforce
+s4,p95,jwks,300,enforce
+s4,errorPct,TOTAL,0.1,enforce
+s5,p95,sign-up,1500,report
+s5,errorPct,TOTAL,0.1,enforce
+s5,peakRps,sign-up,0,report
+s6,p95,api .*,300,enforce
+s6,p95,refresh,500,enforce
+s6,p95,login password,800,enforce
+s6,errorPct,TOTAL,0.1,enforce
+s6,heapGrowth,backend.*,1.25,enforce
+s7,errorPct,TOTAL,0,enforce
+smoke,p95,TOTAL,1500,enforce
+smoke,errorPct,TOTAL,1,enforce

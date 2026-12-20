@@ -1,0 +1,44 @@
+# The library with its storage on MongoDB instead of PostgreSQL.
+# Required environment: TSK_MASTER_SECRET (openssl rand -base64 32), OWNER_PASSWORD, and MongoDB below.
+
+server:
+  port: ${SERVER_PORT:8091}
+
+spring:
+  application:
+    name: tsk-generic-auth-adapt-mongo
+  data:
+    mongodb:
+      uri: ${TSK_GA_MONGO_URI:mongodb://localhost:27017/tsk_ga}
+      # A database of its own, whatever the URI names, so this app never shares data (or a bootstrap owner) with others.
+      database: tsk_adapt_mongo
+
+tsk:
+  auth:
+    api-gateway-url: ${GATEWAY_BASE_URL:http://localhost:8091}
+    jwt:
+      master-secret: ${TSK_MASTER_SECRET}
+    bootstrap:
+      owner:
+        email: ${OWNER_EMAIL:owner@adapt-mongo.test}
+        password: ${OWNER_PASSWORD}
+    registration:
+      allow-reserved-email-domains: true
+      max-per-ip: 100000
+    audit:
+      retention:
+        enabled: false
+    cors:
+      enabled: false
+    cookie:
+      secure: false
+      same-site: Lax
+    providers:
+      credential:
+        enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

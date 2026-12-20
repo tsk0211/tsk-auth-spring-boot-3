@@ -1,0 +1,87 @@
+# The adaptability sample: tsk-auth with the application's own implementation of each replaceable part.
+# Required environment: TSK_MASTER_SECRET (openssl rand -base64 32), OWNER_PASSWORD, and the database below.
+
+server:
+  port: ${SERVER_PORT:8090}
+
+spring:
+  application:
+    name: tsk-generic-auth-adapt
+  datasource:
+    url: ${TSK_GA_PG_URL:jdbc:postgresql://localhost:5433/genericauthdb}
+    username: ${TSK_GA_PG_USER:generic}
+    password: ${TSK_GA_PG_PASSWORD:generic}
+    hikari:
+      # A schema of its own, so this app never shares tables (or a bootstrap owner) with the main sample.
+      schema: tsk_adapt
+      connection-init-sql: CREATE SCHEMA IF NOT EXISTS tsk_adapt
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none          # the library's own Flyway (tskAuthFlyway) owns the schema
+    properties:
+      jakarta.persistence.validation.mode: none
+  flyway:
+    enabled: false
+  kafka:
+    # The Kafka publisher is on the classpath and switched on (tsk.auth.kafka.enabled) only to show that it steps
+    # aside for the application's AuthEventPublisher. Nothing here talks to a broker.
+    listener:
+      auto-startup: false
+    admin:
+      auto-create: false
+
+tsk:
+  auth:
+    api-gateway-url: ${GATEWAY_BASE_URL:http://localhost:8090}
+    jwt:
+      master-secret: ${TSK_MASTER_SECRET}
+    bootstrap:
+      owner:
+        email: ${OWNER_EMAIL:owner@adapt.test}
+        password: ${OWNER_PASSWORD}
+    registration:
+      allow-reserved-email-domains: true
+      max-per-ip: 100000
+    audit:
+      retention:
+        enabled: false        # AdaptAuditArchiveSink is used once retention is on (it also needs its keys)
+    cors:
+      enabled: false
+    cookie:
+      secure: false
+      same-site: Lax
+    kafka:
+      enabled: true
+    subscription:
+      enabled: true           # makes sign-in ask the SubscriptionPort (AdaptSubscriptionPort)
+    notifications:
+      enabled: true
+    providers:
+      credential:
+        enabled: true
+      mfa:
+        sms:
+          enabled: true
+      m2m:
+        api-keys-enabled: true
+    email-verification:
+      required: SOFT
+      mode: BOTH
+      url-base: ${APP_BASE_URL:http://localhost:8090}
+    forgot-password:
+      reset-url-base: ${APP_BASE_URL:http://localhost:8090}
+    email:
+      unsubscribe:
+        enabled: false
+
+  email:
+    provider: SMTP            # any value but NONE switches the mail features on; AdaptEmailSender does the sending
+    from-address: no-reply@adapt.test
+    from-name: TSK Generic Auth (adapt)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

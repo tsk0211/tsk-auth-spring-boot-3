@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.3</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>dev.tsk.genericauth</groupId>
+    <artifactId>tsk-generic-auth-adapt</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <name>TSK Generic Auth - Adapt</name>
+    <description>A child application that replaces tsk-auth's parts with its own implementations, one Spring bean each</description>
+
+    <properties>
+        <java.version>21</java.version>
+        <tsk-auth.version>1.0.0</tsk-auth.version>
+    </properties>
+
+    <dependencies>
+        <!-- tsk-auth: the starter and the modules whose parts this app replaces -->
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-spring-boot-starter</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-adapter-jpa</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-provider-credential</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-provider-sms</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-provider-m2m</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-mailer</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-notifications</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-subscription</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <!-- Kafka is on the classpath and switched on, to prove that the app's own AuthEventPublisher wins over it -->
+        <dependency>
+            <groupId>store.kulkarni.tsk</groupId>
+            <artifactId>auth-kafka-producer</artifactId>
+            <version>${tsk-auth.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

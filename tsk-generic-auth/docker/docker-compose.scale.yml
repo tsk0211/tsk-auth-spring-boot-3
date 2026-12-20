@@ -1,0 +1,133 @@
+# Two auth nodes behind nginx, sharing their state through Redis. An overlay on docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
+#
+# (The load tests add ../load/docker-compose.load.yml as a third file; see load/README.md.)
+#
+#   gateway :8090 ──► auth-lb (nginx, round robin) ──► backend   :8080 ─┐
+#                                                  └──► backend-2 :8080 ─┼──► postgres
+#                                                                       └──► redis
+#
+# Both nodes run the Spring profile "redis": pending logins, failed-login counters, rate limits, refresh-token versions
+# and caches live in Redis, so a request may land on either node. Both use the same TSK_MASTER_SECRET (the signing keys
+# in the database are encrypted with it) and the same database. backend-2 starts only once backend is healthy, so the
+# first node alone runs the migrations and creates the owner account.
+#
+# CPU and memory limits keep runs repeatable; override them with the LT_* variables in .env. Keep them equal to the
+# single-node run you compare with.
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    # Counters and short-lived state only: no persistence, and never evict (an evicted counter is a missed lockout).
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: "${LT_REDIS_CPUS:-0.5}", memory: "${LT_REDIS_MEM:-384m}" }
+
+  backend:
+    environment:
+      # Set SCALE_NODE_PROFILES=default to run both nodes WITHOUT Redis (only to demonstrate the risk: S7 then fails).
+      SPRING_PROFILES_ACTIVE: ${SCALE_NODE_PROFILES:-redis}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      TSK_AUTH_CLIENTIP_TRUSTPROXY: "true"          # behind nginx: read the caller from X-Forwarded-For
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,metrics"   # the nodes' ports are not published
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "${LT_AUTH_CPUS:-1.0}", memory: "${LT_AUTH_MEM:-1g}" }
+
+  # The second auth node: the same image and settings as "backend" (keep the two environment lists in step).
+  backend-2:
+    image: tsk-generic-auth-backend:latest
+    pull_policy: never            # built by the "backend" service
+    expose:
+      - "8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/genericauthdb
+      SPRING_DATASOURCE_USERNAME: generic
+      SPRING_DATASOURCE_PASSWORD: generic
+      TSK_MASTER_SECRET: ${TSK_MASTER_SECRET:?Set TSK_MASTER_SECRET in .env (the same value for both nodes)}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?Set OWNER_PASSWORD in .env}
+      OWNER_EMAIL: ${OWNER_EMAIL:-owner@generic.test}
+      IDP_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      IDP_GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:4200}
+      GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:-http://localhost:4200}
+      WEBAUTHN_ORIGIN: ${APP_BASE_URL:-http://localhost:4200}
+      DEV_OUTBOX_ENABLED: "true"    # demo only; each node keeps its own outbox
+      SPRING_PROFILES_ACTIVE: ${SCALE_NODE_PROFILES:-redis}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      TSK_AUTH_CLIENTIP_TRUSTPROXY: "true"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,metrics"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:                       # migrations and the owner account are created by the first node only
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "${LT_AUTH_CPUS:-1.0}", memory: "${LT_AUTH_MEM:-1g}" }
+
+  auth-lb:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx-auth-lb.conf:/etc/nginx/conf.d/default.conf:ro
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/lb-health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      backend:
+        condition: service_healthy
+      backend-2:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "${LT_LB_CPUS:-0.5}", memory: "${LT_LB_MEM:-128m}" }
+
+  # The gateway talks to the balancer for everything it sends to the auth service, the JWKS keys included.
+  gateway:
+    environment:
+      BACKEND_URL: http://auth-lb:8080
+      TSK_AUTH_GATEWAY_JWKS_URL: http://auth-lb:8080/.well-known/jwks.json
+    depends_on:
+      auth-lb:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "${LT_GATEWAY_CPUS:-1.5}", memory: "${LT_GATEWAY_MEM:-768m}" }
+
+  postgres:
+    deploy:
+      resources:
+        limits: { cpus: "${LT_POSTGRES_CPUS:-2.0}", memory: "${LT_POSTGRES_MEM:-1g}" }
+
+  agent-service:
+    deploy:
+      resources:
+        limits: { cpus: "${LT_AGENT_CPUS:-1.0}", memory: "${LT_AGENT_MEM:-768m}" }

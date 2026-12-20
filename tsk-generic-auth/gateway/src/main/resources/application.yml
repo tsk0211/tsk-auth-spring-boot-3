@@ -1,0 +1,80 @@
+# The gateway: the one entry point for browsers. It validates tokens and routes to the services behind it.
+server:
+  port: 8090
+
+tsk:
+  auth:
+    gateway:
+      jwks-url: ${TSK_AUTH_GATEWAY_JWKS_URL:http://localhost:8080/.well-known/jwks.json}   # where to fetch the public keys
+      jwks-cache-seconds: 300
+      user-id-header: X-User-Id                       # injected into every downstream request
+      user-global-roles-header: X-User-Global-Roles   # comma-separated, GLOBAL-scope roles only
+
+spring:
+  cloud:
+    gateway:
+      routes:
+        # The auth service: login, sign-up, sessions, accounts, keys, social login. No token needed at the gateway
+        # (the auth service protects its own paths).
+        - id: auth-flow
+          uri: ${BACKEND_URL:http://localhost:8080}
+          predicates:
+            - Path=/v1/auth/**, /.well-known/**, /oauth/token, /login/oauth2/**, /oauth2/**
+
+        # Demo only: SMS codes and emails captured by the auth service (never in production).
+        - id: dev-outbox
+          uri: ${BACKEND_URL:http://localhost:8080}
+          predicates:
+            - Path=/dev/**
+
+        # The application's own endpoints called with a person's API key (machine logins). The gateway cannot check a key
+        # (only the auth service holds them), so it passes these on and the backend checks the key and its scopes itself
+        # (WorkspaceSecurityConfig). Before app-workspaces, which would refuse anything that is not a JWT.
+        - id: app-workspaces-api-key
+          uri: ${BACKEND_URL:http://localhost:8080}
+          predicates:
+            - Path=/app/**
+            - Header=X-API-Key, tsk_ak_.+
+        - id: app-workspaces-api-key-bearer
+          uri: ${BACKEND_URL:http://localhost:8080}
+          predicates:
+            - Path=/app/**
+            - Header=Authorization, Bearer tsk_ak_.+
+
+        # The application's own endpoints (workspaces), served by the same process as the auth service. The gateway
+        # checks the token; the endpoints themselves audit what is done (see WorkspaceController).
+        - id: app-workspaces
+          uri: ${BACKEND_URL:http://localhost:8080}
+          predicates:
+            - Path=/app/**
+          filters:
+            - TskAuthJwt
+
+        # A public route of the business service: no token. Put specific public routes BEFORE the protected ones.
+        - id: agents-public
+          uri: ${AGENT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/public/**
+
+        # Everything else under /api needs a valid token. The filter validates it, removes any X-User-Id the client
+        # sent, and adds the real one.
+        - id: agents-protected
+          uri: ${AGENT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/**
+          filters:
+            - TskAuthJwt
+  cloud.discovery.enabled: false
+
+# Only when the UI is served from another host and calls the gateway directly (static mode, DEPLOY.md). Both are off
+# by default: in the default set-up the UI's nginx forwards the API paths, so the browser sees one origin.
+generic-auth:
+  cross-site:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}          # comma-separated exact origins, e.g. https://app.example.com
+    allow-credentials: ${CORS_ALLOW_CREDENTIALS:true}  # the refresh call needs the cookie
+    csrf-cookie-domain: ${COOKIE_DOMAIN:}              # shared parent domain, e.g. example.com (CsrfCookieDomainFilter)
+
+logging:
+  level:
+    dev.tsk.auth.gateway: INFO
+    org.springframework.cloud.gateway: INFO

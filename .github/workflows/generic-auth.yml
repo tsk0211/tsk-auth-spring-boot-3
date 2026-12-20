@@ -1,0 +1,195 @@
+name: TSK Generic Auth
+
+# Builds the library, then the showcase app in tsk-generic-auth/, and runs its black-box integration tests,
+# its adaptability tests, its frontend tests and the 300-line limit. Only runs when the app or the library
+# changes, so a change elsewhere does not spend Actions minutes on it.
+on:
+  pull_request:
+    paths:
+      - 'tsk-generic-auth/**'
+      - 'auth-*/**'
+      - 'tsk-email/**'
+      - 'pom.xml'
+      - '.github/workflows/generic-auth.yml'
+  push:
+    branches: [dev, main]
+    paths:
+      - 'tsk-generic-auth/**'
+      - 'auth-*/**'
+      - 'tsk-email/**'
+      - 'pom.xml'
+      - '.github/workflows/generic-auth.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: app (${{ matrix.profiles == '' && 'default' || matrix.profiles }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # default: PostgreSQL only. redis: rate limits, lockout counters, sign-in state and caches in Redis.
+        profiles: ['', 'redis']
+
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      # Read by it/Stack.java: the Spring profiles of the auth service, and where Redis is.
+      TSK_GA_IT_PROFILES: ${{ matrix.profiles }}
+      REDIS_HOST: localhost
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+
+      - name: Install the library
+        run: mvn -B -ntp install -DskipTests
+
+      - name: Package the three services
+        run: |
+          mvn -B -ntp -f tsk-generic-auth/backend/pom.xml package
+          mvn -B -ntp -f tsk-generic-auth/agent-service/pom.xml package
+          mvn -B -ntp -f tsk-generic-auth/gateway/pom.xml package
+
+      # Starts PostgreSQL with docker run, then the three jars, and calls them over HTTP like a client would.
+      - name: Integration tests
+        run: mvn -B -ntp -f tsk-generic-auth/it/pom.xml verify
+
+      - name: Keep the service logs and reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: it-logs-${{ matrix.profiles == '' && 'default' || matrix.profiles }}
+          path: |
+            tsk-generic-auth/it/target/it-logs/
+            tsk-generic-auth/it/target/failsafe-reports/
+          retention-days: 7
+
+  adapt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tsk
+          POSTGRES_PASSWORD: tsk
+          POSTGRES_DB: tsk_ga
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U tsk -d tsk_ga"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mongo:
+        image: mongo:7.0
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      TSK_GA_PG_URL: jdbc:postgresql://localhost:5432/tsk_ga
+      TSK_GA_PG_USER: tsk
+      TSK_GA_PG_PASSWORD: tsk
+      TSK_GA_MONGO_URI: mongodb://localhost:27017/tsk_ga_test
+      TSK_GA_REDIS_HOST: localhost
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+
+      - name: Install the library
+        if: hashFiles('tsk-generic-auth/adapt/pom.xml') != '' || hashFiles('tsk-generic-auth/adapt-mongo/pom.xml') != ''
+        run: mvn -B -ntp install -DskipTests
+
+      - name: Adapt (PostgreSQL)
+        if: hashFiles('tsk-generic-auth/adapt/pom.xml') != ''
+        run: mvn -B -ntp -f tsk-generic-auth/adapt/pom.xml verify
+
+      - name: Adapt (MongoDB)
+        if: hashFiles('tsk-generic-auth/adapt-mongo/pom.xml') != ''
+        run: mvn -B -ntp -f tsk-generic-auth/adapt-mongo/pom.xml verify
+
+      - name: Keep the test reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adapt-reports
+          path: 'tsk-generic-auth/adapt*/target/*-reports/'
+          retention-days: 7
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tsk-generic-auth/frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tsk-generic-auth/frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Karma with the Chrome that ubuntu runners ship, headless and run once.
+      - name: Unit tests
+        run: npx ng test --watch=false --browsers=ChromeHeadless --no-progress
+
+  line-limit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No .java or .ts file over 300 lines
+        run: |
+          offenders=$(find tsk-generic-auth \
+              \( -name node_modules -o -name target -o -name dist -o -name .angular \) -prune -o \
+              -type f \( -name '*.java' -o -name '*.ts' \) ! -name '*.d.ts' -print0 \
+            | xargs -0 -r wc -l \
+            | awk '$2 != "total" && $1 > 300 { print $1 " lines: " $2 }')
+          if [ -n "$offenders" ]; then
+            echo "These files are over 300 lines:"
+            echo "$offenders"
+            exit 1
+          fi
+          echo "Every .java and .ts file is 300 lines or fewer."

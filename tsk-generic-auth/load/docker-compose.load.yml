@@ -1,0 +1,68 @@
+# Load-test settings for the TSK Generic Auth stack. Always the LAST file, run from tsk-generic-auth/docker:
+#
+#   docker compose -p tskga-load -f docker-compose.yml [-f docker-compose.scale.yml] -f ../load/docker-compose.load.yml ...
+#
+# run-load.sh and run-load.cmd do this for you. Compose resolves the paths below from the first file's folder
+# (tsk-generic-auth/docker), not from this file's folder.
+#
+# What it adds, and why:
+#  - CPU and memory limits on every service, so that runs on the same machine can be compared. Override any of them
+#    with the LT_* variables (in docker/.env or the environment). Keep them equal between the runs you compare.
+#  - The auth service trusts X-Forwarded-For from private-network proxies (the gateway, nginx). JMeter gives each virtual
+#    user its own address, so per-address limits (login start: 60 a minute) see many callers, as in production, instead
+#    of one gateway address. Any deployment behind a proxy needs this setting.
+#  - Actuator metrics on the two services (the ports are not published), sampled by the plans' monitor thread.
+#  - Its own PostgreSQL volume, so load-test users never land in your development database.
+#  - The JMeter image and container. Profile "load": it starts only through "docker compose run jmeter ...".
+
+services:
+  postgres:
+    volumes:
+      - load-pgdata:/var/lib/postgresql/data      # replaces ./postgres/data (same target path)
+    deploy:
+      resources:
+        limits: { cpus: "${LT_POSTGRES_CPUS:-2.0}", memory: "${LT_POSTGRES_MEM:-1g}" }
+
+  backend:
+    environment:
+      TSK_AUTH_CLIENTIP_TRUSTPROXY: "true"
+      TSK_AUTH_RATELIMIT_LOGINSTART_REQUESTS: "${LT_LOGIN_START_LIMIT:-60}"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,metrics"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+    deploy:
+      resources:
+        limits: { cpus: "${LT_AUTH_CPUS:-1.0}", memory: "${LT_AUTH_MEM:-1g}" }
+
+  agent-service:
+    environment:
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,metrics"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+    deploy:
+      resources:
+        limits: { cpus: "${LT_AGENT_CPUS:-1.0}", memory: "${LT_AGENT_MEM:-768m}" }
+
+  gateway:
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+      # Forward the X-Forwarded-For chain from callers on the Docker network. Spring Cloud Gateway 4.2.3 and later only
+      # does so for trusted proxies (both property spellings: before and after 4.3). Harmless on older versions.
+      SPRING_CLOUD_GATEWAY_TRUSTEDPROXIES: "(10|172|192)\\..*"
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_TRUSTEDPROXIES: "(10|172|192)\\..*"
+    deploy:
+      resources:
+        limits: { cpus: "${LT_GATEWAY_CPUS:-1.5}", memory: "${LT_GATEWAY_MEM:-768m}" }
+
+  jmeter:
+    build:
+      context: ../load
+      dockerfile: Dockerfile
+    image: tsk-generic-auth-jmeter:5.6.3
+    profiles: ["load"]
+    volumes:
+      - ../load:/load
+    deploy:
+      resources:
+        limits: { cpus: "${LT_JMETER_CPUS:-2.0}", memory: "${LT_JMETER_MEM:-2g}" }
+
+volumes:
+  load-pgdata:

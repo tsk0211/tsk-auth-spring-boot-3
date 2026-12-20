@@ -1,0 +1,3 @@
+# Run output (reports, JTL files, docker stats) and the generated user list.
+results/
+data/users.csv

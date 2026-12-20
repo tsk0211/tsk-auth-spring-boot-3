@@ -1,0 +1,13 @@
+.login-card { max-width: 460px; margin: 2rem auto; }
+.login-header { display: block; }
+.login-header h2 { margin: 0; }
+.login-header p { margin: 0.25rem 0 0; }
+.wide { width: 100%; margin-top: 0.5rem; }
+.social { display: block; text-align: center; }
+.divider { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0 0.5rem; color: var(--text-muted); font-size: 0.8125rem; }
+.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--border-subtle); }
+.footer-links { text-align: center; margin-top: 1rem; font-size: 0.875rem; }
+.remember { display: flex; align-items: center; gap: 0.5rem; }
+.remember label { margin: 0; font-weight: 400; }
+.done { text-align: center; }
+.done-mark { font-size: 3rem; margin-bottom: 1rem; }

@@ -1,0 +1,36 @@
+# Profile "redis": state shared between backend instances. Run with SPRING_PROFILES_ACTIVE=redis (plus REDIS_HOST).
+# docker compose --profile redis up  starts a Redis container and this profile together.
+#
+# What moves to Redis:
+#   login protection   failure counters and lockout, request rate limits (the library's RedisAttemptTracker and
+#                      RedisRateLimiter, picked once TskLocalProtectionConfig steps aside)
+#   login state        a sign-in in progress (RedisAuthStateStore instead of the auth_state table)
+#   refresh tokens     replay detection of a used refresh token
+#   username filter    the "is this email taken" Bloom filter
+#   caches             role-permission and relationship lookups (auth-cache, 30 s)
+#   email outbox       queued emails
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+generic-auth:
+  redis:
+    enabled: true
+  autoconfig:
+    redis-off: ""                              # switch Spring Boot's Redis set-up back on
+
+tsk:
+  auth:
+    session:
+      reuse-detection: redis
+    username-filter:
+      store: redis
+    cache:
+      enabled: true
+      ttl: 30s
+  email:
+    outbox:
+      store: ${EMAIL_OUTBOX_STORE:redis}
